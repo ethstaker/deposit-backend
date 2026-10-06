@@ -1,4 +1,4 @@
-package handlers
+package generic
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/EthStaker/deposit-backend/beacon"
+	"github.com/EthStaker/deposit-backend/service/handlers"
 	"github.com/attestantio/go-eth2-client/api"
 )
 
@@ -18,14 +19,14 @@ const ForkPattern = "GET /api/v1/fork/{state_id}"
 // Valid state ids per the beacon API: a named state, a decimal slot, or a 0x-prefixed state root.
 var stateIDRegexp = regexp.MustCompile(`^(head|genesis|finalized|justified|[0-9]+|0x[0-9a-fA-F]{64})$`)
 
-var _ Handler = (*ForkHandler)(nil)
+var _ handlers.Handler = (*ForkHandler)(nil)
 
 type ForkHandler struct {
 	logger *slog.Logger
 	beacon beacon.BeaconProvider
 }
 
-func NewForkHandler(logger *slog.Logger, b beacon.BeaconProvider) Handler {
+func NewForkHandler(logger *slog.Logger, b beacon.BeaconProvider) handlers.Handler {
 	return &ForkHandler{
 		logger: logger.With("component", "fork-handler"),
 		beacon: b,
