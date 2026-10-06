@@ -44,7 +44,9 @@ func (h *ForkHandler) Middleware() []middleware.Middleware {
 
 func (h *ForkHandler) Error(w http.ResponseWriter, status int, message string) {
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{"error": message})
+	if err := json.NewEncoder(w).Encode(map[string]string{"error": message}); err != nil {
+		h.logger.Debug("failed to encode error response", "error", err)
+	}
 }
 
 func (h *ForkHandler) HandleHTTP(w http.ResponseWriter, r *http.Request) {
