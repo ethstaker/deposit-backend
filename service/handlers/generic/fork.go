@@ -11,6 +11,7 @@ import (
 
 	"github.com/EthStaker/deposit-backend/beacon"
 	"github.com/EthStaker/deposit-backend/service/handlers"
+	"github.com/EthStaker/deposit-backend/service/middleware"
 	"github.com/attestantio/go-eth2-client/api"
 )
 
@@ -37,12 +38,16 @@ func (h *ForkHandler) Pattern() string {
 	return ForkPattern
 }
 
+func (h *ForkHandler) Middleware() []middleware.Middleware {
+	return []middleware.Middleware{}
+}
+
 func (h *ForkHandler) Error(w http.ResponseWriter, status int, message string) {
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
-func (h *ForkHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *ForkHandler) HandleHTTP(w http.ResponseWriter, r *http.Request) {
 	stateID := r.PathValue("state_id")
 	if !stateIDRegexp.MatchString(stateID) {
 		h.Error(w, http.StatusBadRequest, "Invalid state ID")
