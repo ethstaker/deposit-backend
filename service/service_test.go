@@ -3,13 +3,17 @@ package service
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/EthStaker/deposit-backend/beacon"
 	"github.com/EthStaker/deposit-backend/service/test"
+	"github.com/attestantio/go-eth2-client/api"
 	apiv1 "github.com/attestantio/go-eth2-client/api/v1"
 	"github.com/attestantio/go-eth2-client/spec/electra"
 	"github.com/attestantio/go-eth2-client/spec/phase0"
@@ -65,7 +69,13 @@ func init() {
 	}
 	copy(withdrawalCreds2[12:], validExecutionAddressBytes2)
 	testMockBeacon = &test.MockBeacon{
-		MockHead: beacon.HeadInfo{Slot: 12800},
+		MockHead:           beacon.HeadInfo{Slot: 12800},
+		MockForkOptimistic: true,
+		MockFork: &phase0.Fork{
+			PreviousVersion: phase0.Version{0x04, 0x00, 0x00, 0x00},
+			CurrentVersion:  phase0.Version{0x05, 0x00, 0x00, 0x00},
+			Epoch:           364032,
+		},
 		MockValidators: map[phase0.BLSPubKey]*apiv1.Validator{
 			phase0.BLSPubKey(pubkey): {
 				Index:   1,
@@ -429,5 +439,104 @@ func TestHeadHandler(t *testing.T) {
 
 	if head.Slot != testMockBeacon.MockHead.Slot {
 		t.Fatalf("Expected slot %d, got %d", testMockBeacon.MockHead.Slot, head.Slot)
+	}
+}
+
+func TestForkHandler(t *testing.T) {
+	svc := Service{
+		Context:  t.Context(),
+		Logger:   newTestLogger(t),
+		Beacon:   testMockBeacon,
+		Listener: httptest.NewUnstartedServer(nil).Listener,
+		Port:     0,
+	}
+
+	go func() {
+		if err := svc.Run(); err != nil {
+			panic(err)
+		}
+	}()
+
+	base := "http://" + svc.Listener.Addr().String() + "/api/v1/fork/"
+
+	for _, stateID := range []string{"bogus", "-1", "0x1234", "head%20"} {
+		resp, err := http.Get(base + stateID)
+		if err != nil {
+			t.Fatalf("Failed to get fork: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("Expected status Bad Request for %q, got %d", stateID, resp.StatusCode)
+		}
+	}
+
+	for _, stateID := range []string{"head", "finalized", "12800", "0x" + strings.Repeat("ab", 32)} {
+		resp, err := http.Get(base + stateID)
+		if err != nil {
+			t.Fatalf("Failed to get fork: %v", err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("Expected status OK for %q, got %d", stateID, resp.StatusCode)
+		}
+		var fork beacon.ForkResponse
+		err = json.NewDecoder(resp.Body).Decode(&fork)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatalf("Failed to decode fork: %v", err)
+		}
+		if fork.Data == nil || *fork.Data != *testMockBeacon.MockFork {
+			t.Fatalf("Unexpected fork data: %+v", fork.Data)
+		}
+		if fork.ExecutionOptimistic != testMockBeacon.MockForkOptimistic {
+			t.Fatalf("Expected execution_optimistic %v, got %v", testMockBeacon.MockForkOptimistic, fork.ExecutionOptimistic)
+		}
+	}
+}
+
+func TestForkHandlerErrors(t *testing.T) {
+	mock := &test.MockBeacon{}
+	svc := Service{
+		Context:  t.Context(),
+		Logger:   newTestLogger(t),
+		Beacon:   mock,
+		Listener: httptest.NewUnstartedServer(nil).Listener,
+		Port:     0,
+	}
+
+	go func() {
+		if err := svc.Run(); err != nil {
+			panic(err)
+		}
+	}()
+
+	url := "http://" + svc.Listener.Addr().String() + "/api/v1/fork/head"
+
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"upstream 404", fmt.Errorf("wrapped: %w", &api.Error{StatusCode: http.StatusNotFound}), http.StatusNotFound},
+		{"upstream 500", &api.Error{StatusCode: http.StatusInternalServerError}, http.StatusInternalServerError},
+		{"generic error", errors.New("client is not active"), http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock.MockForkErr = tc.err
+			resp, err := http.Get(url)
+			if err != nil {
+				t.Fatalf("Failed to get fork: %v", err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != tc.status {
+				t.Fatalf("Expected status %d, got %d", tc.status, resp.StatusCode)
+			}
+			var body map[string]string
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+				t.Fatalf("Failed to decode error body: %v", err)
+			}
+			if body["error"] == "" {
+				t.Fatalf("Expected error message in body, got %v", body)
+			}
+		})
 	}
 }
