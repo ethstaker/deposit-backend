@@ -15,6 +15,7 @@ type MockBeacon struct {
 	MockValidators            map[phase0.BLSPubKey]*apiv1.Validator
 	MockHead                  beacon.HeadInfo
 	MockFork                  *phase0.Fork
+	MockForkErr               error
 	PendingConsolidations     []*electra.PendingConsolidation
 	PendingDeposits           []*electra.PendingDeposit
 	PendingPartialWithdrawals []*electra.PendingPartialWithdrawal
@@ -27,6 +28,9 @@ func (m *MockBeacon) Head(_ context.Context) (beacon.HeadInfo, error) {
 }
 
 func (m *MockBeacon) Fork(_ context.Context, _ string) (*beacon.ForkResponse, error) {
+	if m.MockForkErr != nil {
+		return nil, m.MockForkErr
+	}
 	return &beacon.ForkResponse{Data: m.MockFork}, nil
 }
 

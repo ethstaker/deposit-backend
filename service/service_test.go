@@ -3,6 +3,8 @@ package service
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/EthStaker/deposit-backend/beacon"
 	"github.com/EthStaker/deposit-backend/service/test"
+	"github.com/attestantio/go-eth2-client/api"
 	apiv1 "github.com/attestantio/go-eth2-client/api/v1"
 	"github.com/attestantio/go-eth2-client/spec/electra"
 	"github.com/attestantio/go-eth2-client/spec/phase0"
@@ -485,5 +488,53 @@ func TestForkHandler(t *testing.T) {
 			fork.Data.Epoch != testMockBeacon.MockFork.Epoch {
 			t.Fatalf("Unexpected fork data: %+v", fork.Data)
 		}
+	}
+}
+
+func TestForkHandlerErrors(t *testing.T) {
+	mock := &test.MockBeacon{}
+	svc := Service{
+		Context:  t.Context(),
+		Logger:   newTestLogger(t),
+		Beacon:   mock,
+		Listener: httptest.NewUnstartedServer(nil).Listener,
+		Port:     0,
+	}
+
+	go func() {
+		if err := svc.Run(); err != nil {
+			panic(err)
+		}
+	}()
+
+	url := "http://" + svc.Listener.Addr().String() + "/eth/v1/beacon/states/head/fork"
+
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"upstream 404", fmt.Errorf("wrapped: %w", &api.Error{StatusCode: http.StatusNotFound}), http.StatusNotFound},
+		{"upstream 500", &api.Error{StatusCode: http.StatusInternalServerError}, http.StatusInternalServerError},
+		{"generic error", errors.New("client is not active"), http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock.MockForkErr = tc.err
+			resp, err := http.Get(url)
+			if err != nil {
+				t.Fatalf("Failed to get fork: %v", err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != tc.status {
+				t.Fatalf("Expected status %d, got %d", tc.status, resp.StatusCode)
+			}
+			var body map[string]string
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+				t.Fatalf("Failed to decode error body: %v", err)
+			}
+			if body["error"] == "" {
+				t.Fatalf("Expected error message in body, got %v", body)
+			}
+		})
 	}
 }
