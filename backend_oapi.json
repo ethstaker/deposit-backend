@@ -89,10 +89,10 @@
                 }
             }
         },
-        "/eth/v1/beacon/states/{state_id}/fork": {
+        "/api/v1/fork/{state_id}": {
             "get": {
                 "summary": "Get fork for state",
-                "description": "Pass-through of the beacon node API `/eth/v1/beacon/states/{state_id}/fork`. Returns the Fork object for the requested state.",
+                "description": "Pass-through of the beacon node API `/eth/v1/beacon/states/{state_id}/fork`. Returns the Fork object for the requested state inside the beacon API response envelope, so callers can check `execution_optimistic`.",
                 "parameters": [
                     {
                         "name": "state_id",
@@ -164,6 +164,34 @@
                     }
                 }
             },
+            "Fork": {
+                "type": "object",
+                "required": [
+                    "previous_version",
+                    "current_version",
+                    "epoch"
+                ],
+                "properties": {
+                    "previous_version": {
+                        "type": "string",
+                        "pattern": "^0x[a-fA-F0-9]{8}$",
+                        "example": "0x04000000",
+                        "description": "Previous fork version"
+                    },
+                    "current_version": {
+                        "type": "string",
+                        "pattern": "^0x[a-fA-F0-9]{8}$",
+                        "example": "0x05000000",
+                        "description": "Current fork version"
+                    },
+                    "epoch": {
+                        "type": "string",
+                        "pattern": "^[0-9]+$",
+                        "description": "Epoch at which the current fork activated",
+                        "example": "364032"
+                    }
+                }
+            },
             "ForkResponse": {
                 "type": "object",
                 "required": [
@@ -174,39 +202,14 @@
                 "properties": {
                     "execution_optimistic": {
                         "type": "boolean",
-                        "description": "True if the response references an unverified execution payload."
+                        "description": "True if the response references an unverified execution payload; the node is optimistic."
                     },
                     "finalized": {
                         "type": "boolean",
                         "description": "True if the response references the finalized history of the chain."
                     },
                     "data": {
-                        "type": "object",
-                        "required": [
-                            "previous_version",
-                            "current_version",
-                            "epoch"
-                        ],
-                        "properties": {
-                            "previous_version": {
-                                "type": "string",
-                                "pattern": "^0x[a-fA-F0-9]{8}$",
-                                "example": "0x04000000",
-                                "description": "Previous fork version"
-                            },
-                            "current_version": {
-                                "type": "string",
-                                "pattern": "^0x[a-fA-F0-9]{8}$",
-                                "example": "0x05000000",
-                                "description": "Current fork version"
-                            },
-                            "epoch": {
-                                "type": "string",
-                                "pattern": "^[0-9]+$",
-                                "description": "Epoch at which the current fork activated",
-                                "example": "364032"
-                            }
-                        }
+                        "$ref": "#/components/schemas/Fork"
                     }
                 }
             }

@@ -13,7 +13,7 @@ import (
 	"github.com/attestantio/go-eth2-client/api"
 )
 
-const ForkPattern = "GET /eth/v1/beacon/states/{state_id}/fork"
+const ForkPattern = "GET /api/v1/fork/{state_id}"
 
 // Valid state ids per the beacon API: a named state, a decimal slot, or a 0x-prefixed state root.
 var stateIDRegexp = regexp.MustCompile(`^(head|genesis|finalized|justified|[0-9]+|0x[0-9a-fA-F]{64})$`)

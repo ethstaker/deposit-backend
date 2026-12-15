@@ -69,7 +69,8 @@ func init() {
 	}
 	copy(withdrawalCreds2[12:], validExecutionAddressBytes2)
 	testMockBeacon = &test.MockBeacon{
-		MockHead: beacon.HeadInfo{Slot: 12800},
+		MockHead:           beacon.HeadInfo{Slot: 12800},
+		MockForkOptimistic: true,
 		MockFork: &phase0.Fork{
 			PreviousVersion: phase0.Version{0x04, 0x00, 0x00, 0x00},
 			CurrentVersion:  phase0.Version{0x05, 0x00, 0x00, 0x00},
@@ -456,10 +457,10 @@ func TestForkHandler(t *testing.T) {
 		}
 	}()
 
-	base := "http://" + svc.Listener.Addr().String() + "/eth/v1/beacon/states/"
+	base := "http://" + svc.Listener.Addr().String() + "/api/v1/fork/"
 
 	for _, stateID := range []string{"bogus", "-1", "0x1234", "head%20"} {
-		resp, err := http.Get(base + stateID + "/fork")
+		resp, err := http.Get(base + stateID)
 		if err != nil {
 			t.Fatalf("Failed to get fork: %v", err)
 		}
@@ -470,7 +471,7 @@ func TestForkHandler(t *testing.T) {
 	}
 
 	for _, stateID := range []string{"head", "finalized", "12800", "0x" + strings.Repeat("ab", 32)} {
-		resp, err := http.Get(base + stateID + "/fork")
+		resp, err := http.Get(base + stateID)
 		if err != nil {
 			t.Fatalf("Failed to get fork: %v", err)
 		}
@@ -483,10 +484,11 @@ func TestForkHandler(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to decode fork: %v", err)
 		}
-		if fork.Data == nil || fork.Data.CurrentVersion != testMockBeacon.MockFork.CurrentVersion ||
-			fork.Data.PreviousVersion != testMockBeacon.MockFork.PreviousVersion ||
-			fork.Data.Epoch != testMockBeacon.MockFork.Epoch {
+		if fork.Data == nil || *fork.Data != *testMockBeacon.MockFork {
 			t.Fatalf("Unexpected fork data: %+v", fork.Data)
+		}
+		if fork.ExecutionOptimistic != testMockBeacon.MockForkOptimistic {
+			t.Fatalf("Expected execution_optimistic %v, got %v", testMockBeacon.MockForkOptimistic, fork.ExecutionOptimistic)
 		}
 	}
 }
@@ -507,7 +509,7 @@ func TestForkHandlerErrors(t *testing.T) {
 		}
 	}()
 
-	url := "http://" + svc.Listener.Addr().String() + "/eth/v1/beacon/states/head/fork"
+	url := "http://" + svc.Listener.Addr().String() + "/api/v1/fork/head"
 
 	for _, tc := range []struct {
 		name   string

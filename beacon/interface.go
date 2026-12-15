@@ -20,7 +20,7 @@ type HeadInfo struct {
 	Slot phase0.Slot `json:"slot"`
 }
 
-// ForkResponse mirrors the beacon API response for /eth/v1/beacon/states/{state_id}/fork.
+// ForkResponse keeps the beacon API envelope so callers can check whether the node is optimistic.
 type ForkResponse struct {
 	ExecutionOptimistic bool         `json:"execution_optimistic"`
 	Finalized           bool         `json:"finalized"`

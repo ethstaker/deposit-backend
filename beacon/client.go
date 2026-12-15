@@ -315,7 +315,7 @@ func (c *Client) Head(ctx context.Context) (HeadInfo, error) {
 	}, nil
 }
 
-// Fork is a pass-through for /eth/v1/beacon/states/{state_id}/fork.
+// Fork is a pass-through for the beacon node's /eth/v1/beacon/states/{state_id}/fork.
 func (c *Client) Fork(ctx context.Context, stateID string) (*ForkResponse, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok {
