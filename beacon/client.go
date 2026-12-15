@@ -315,6 +315,30 @@ func (c *Client) Head(ctx context.Context) (HeadInfo, error) {
 	}, nil
 }
 
+// Fork is a pass-through for /eth/v1/beacon/states/{state_id}/fork.
+func (c *Client) Fork(ctx context.Context, stateID string) (*ForkResponse, error) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(12 * time.Second)
+	}
+	client := c.beacon.(*multi.Service)
+	resp, err := client.Fork(ctx, &api.ForkOpts{
+		State:  stateID,
+		Common: api.CommonOpts{Timeout: time.Until(deadline)},
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := &ForkResponse{Data: resp.Data}
+	if v, ok := resp.Metadata["execution_optimistic"].(bool); ok {
+		out.ExecutionOptimistic = v
+	}
+	if v, ok := resp.Metadata["finalized"].(bool); ok {
+		out.Finalized = v
+	}
+	return out, nil
+}
+
 // Simply pass-through for the regular validator query.
 func (c *Client) LookupValidator(ctx context.Context, pubkey phase0.BLSPubKey) (*apiv1.Validator, error) {
 

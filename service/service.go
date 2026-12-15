@@ -43,6 +43,9 @@ func (s *Service) Run() error {
 	headHandler := handlers.NewHeadHandler(s.Logger, s.Beacon)
 	serveMux.Handle(headHandler.Pattern(), headHandler)
 
+	forkHandler := handlers.NewForkHandler(s.Logger, s.Beacon)
+	serveMux.Handle(forkHandler.Pattern(), forkHandler)
+
 	byPubkeyHandler := handlers.NewValidatorHandler(s.Logger, s.Beacon)
 	serveMux.Handle(byPubkeyHandler.Pattern(), byPubkeyHandler)
 

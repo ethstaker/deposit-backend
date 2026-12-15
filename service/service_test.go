@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/EthStaker/deposit-backend/beacon"
@@ -66,6 +67,11 @@ func init() {
 	copy(withdrawalCreds2[12:], validExecutionAddressBytes2)
 	testMockBeacon = &test.MockBeacon{
 		MockHead: beacon.HeadInfo{Slot: 12800},
+		MockFork: &phase0.Fork{
+			PreviousVersion: phase0.Version{0x04, 0x00, 0x00, 0x00},
+			CurrentVersion:  phase0.Version{0x05, 0x00, 0x00, 0x00},
+			Epoch:           364032,
+		},
 		MockValidators: map[phase0.BLSPubKey]*apiv1.Validator{
 			phase0.BLSPubKey(pubkey): {
 				Index:   1,
@@ -429,5 +435,55 @@ func TestHeadHandler(t *testing.T) {
 
 	if head.Slot != testMockBeacon.MockHead.Slot {
 		t.Fatalf("Expected slot %d, got %d", testMockBeacon.MockHead.Slot, head.Slot)
+	}
+}
+
+func TestForkHandler(t *testing.T) {
+	svc := Service{
+		Context:  t.Context(),
+		Logger:   newTestLogger(t),
+		Beacon:   testMockBeacon,
+		Listener: httptest.NewUnstartedServer(nil).Listener,
+		Port:     0,
+	}
+
+	go func() {
+		if err := svc.Run(); err != nil {
+			panic(err)
+		}
+	}()
+
+	base := "http://" + svc.Listener.Addr().String() + "/eth/v1/beacon/states/"
+
+	for _, stateID := range []string{"bogus", "-1", "0x1234", "head%20"} {
+		resp, err := http.Get(base + stateID + "/fork")
+		if err != nil {
+			t.Fatalf("Failed to get fork: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("Expected status Bad Request for %q, got %d", stateID, resp.StatusCode)
+		}
+	}
+
+	for _, stateID := range []string{"head", "finalized", "12800", "0x" + strings.Repeat("ab", 32)} {
+		resp, err := http.Get(base + stateID + "/fork")
+		if err != nil {
+			t.Fatalf("Failed to get fork: %v", err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("Expected status OK for %q, got %d", stateID, resp.StatusCode)
+		}
+		var fork beacon.ForkResponse
+		err = json.NewDecoder(resp.Body).Decode(&fork)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatalf("Failed to decode fork: %v", err)
+		}
+		if fork.Data == nil || fork.Data.CurrentVersion != testMockBeacon.MockFork.CurrentVersion ||
+			fork.Data.PreviousVersion != testMockBeacon.MockFork.PreviousVersion ||
+			fork.Data.Epoch != testMockBeacon.MockFork.Epoch {
+			t.Fatalf("Unexpected fork data: %+v", fork.Data)
+		}
 	}
 }

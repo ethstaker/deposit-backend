@@ -88,6 +88,46 @@
                     }
                 }
             }
+        },
+        "/eth/v1/beacon/states/{state_id}/fork": {
+            "get": {
+                "summary": "Get fork for state",
+                "description": "Pass-through of the beacon node API `/eth/v1/beacon/states/{state_id}/fork`. Returns the Fork object for the requested state.",
+                "parameters": [
+                    {
+                        "name": "state_id",
+                        "in": "path",
+                        "required": true,
+                        "description": "State identifier: one of `head`, `genesis`, `finalized`, `justified`, a decimal slot, or a 0x-prefixed hex state root.",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(head|genesis|finalized|justified|[0-9]+|0x[0-9a-fA-F]{64})$",
+                            "example": "head"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successfully retrieved fork",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ForkResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid state ID"
+                    },
+                    "404": {
+                        "description": "State not found"
+                    },
+                    "500": {
+                        "description": "Internal server error"
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -120,6 +160,52 @@
                         "description": "Pending partial withdrawals from the validator",
                         "items": {
                             "$ref": "https://raw.githubusercontent.com/ethereum/beacon-APIs/master/types/electra/withdrawal.yaml#/components/schemas/Electra/PendingPartialWithdrawal"
+                        }
+                    }
+                }
+            },
+            "ForkResponse": {
+                "type": "object",
+                "required": [
+                    "execution_optimistic",
+                    "finalized",
+                    "data"
+                ],
+                "properties": {
+                    "execution_optimistic": {
+                        "type": "boolean",
+                        "description": "True if the response references an unverified execution payload."
+                    },
+                    "finalized": {
+                        "type": "boolean",
+                        "description": "True if the response references the finalized history of the chain."
+                    },
+                    "data": {
+                        "type": "object",
+                        "required": [
+                            "previous_version",
+                            "current_version",
+                            "epoch"
+                        ],
+                        "properties": {
+                            "previous_version": {
+                                "type": "string",
+                                "pattern": "^0x[a-fA-F0-9]{8}$",
+                                "example": "0x04000000",
+                                "description": "Previous fork version"
+                            },
+                            "current_version": {
+                                "type": "string",
+                                "pattern": "^0x[a-fA-F0-9]{8}$",
+                                "example": "0x05000000",
+                                "description": "Current fork version"
+                            },
+                            "epoch": {
+                                "type": "string",
+                                "pattern": "^[0-9]+$",
+                                "description": "Epoch at which the current fork activated",
+                                "example": "364032"
+                            }
                         }
                     }
                 }
