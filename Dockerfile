@@ -4,7 +4,9 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 
-COPY . .
+COPY Makefile *.go ./
+COPY beacon ./beacon
+COPY service ./service
 RUN --mount=type=cache,target=/root/.cache/go-build make
 
 FROM debian:bookworm-slim
