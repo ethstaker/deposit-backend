@@ -1,16 +1,24 @@
 services:
   deposit-backend:
     container_name: deposit-backend
-    build: .
+    image: ghcr.io/ethstaker/deposit-backend:latest
+    # To build from source instead, replace `image` with:
+    # build: .
     restart: "unless-stopped"
     ports:
       - "8080:8080"
+    # Lets the container reach a beacon node running on the docker host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     command:
       - -host
       - 0.0.0.0
       - -port
       - "8080"
       - -beacon-url
-      - http://localhost:5052
+      - http://host.docker.internal:5052
       - -log-level
-      - debug
+      - info
+      # Uncomment if your beacon node requires an X-API-Key header.
+      # - -api-key
+      # - your-api-key
