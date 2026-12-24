@@ -21,6 +21,8 @@ Usage of ./deposit-backend:
         The port to listen on (default 8080)
   -refreshInterval uint
         How many slots to wait between refreshes of the index (default 4)
+  -version
+        Print the version and exit
 ```
 
 # License

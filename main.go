@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -12,11 +13,15 @@ import (
 	"github.com/EthStaker/deposit-backend/service"
 )
 
+// version is set at build time via -ldflags "-X main.version=..."
+var version = "dev"
+
 var (
 	port            = flag.Int("port", 8080, "The port to listen on")
 	host            = flag.String("host", "127.0.0.1", "The host to listen on")
 	apiKey          = flag.String("api-key", "", "The X-API-Key to send to the beacon node")
 	refreshInterval = flag.Uint64("refreshInterval", 4, "How many slots to wait between refreshes of the index")
+	showVersion     = flag.Bool("version", false, "Print the version and exit")
 	beaconUrls      []string
 	logLevel        logLevelValue
 	logFormat       logFormatValue
@@ -45,6 +50,11 @@ func main() {
 	}
 	flag.Func("beacon-url", "The beacon URL to use. May be repeated.", parseBeaconUrl)
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	if len(beaconUrls) == 0 {
 		_ = parseBeaconUrl("http://localhost:5052")

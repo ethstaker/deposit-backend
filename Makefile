@@ -1,5 +1,9 @@
-deposit-backend: $(shell find . -name '*.go')
-	go build -o deposit-backend . 
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+
+# Always run, so that version changes are picked up; go build does its own caching.
+.PHONY: deposit-backend
+deposit-backend:
+	go build -ldflags "-X main.version=$(VERSION)" -o deposit-backend .
 
 .PHONY: lint
 lint:
