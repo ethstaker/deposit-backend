@@ -51,6 +51,12 @@ func (s *Service) Run() error {
 	forkHandler := generic.NewForkHandler(s.Logger, s.Beacon)
 	serveMux.Handle(forkHandler.Pattern(), handlers.NativeHandler(forkHandler))
 
+	genesisHandler := generic.NewGenesisHandler(s.Logger, s.Beacon)
+	serveMux.Handle(genesisHandler.Pattern(), handlers.NativeHandler(genesisHandler))
+
+	depositContractHandler := generic.NewDepositContractHandler(s.Logger, s.Beacon)
+	serveMux.Handle(depositContractHandler.Pattern(), handlers.NativeHandler(depositContractHandler))
+
 	addressHandler := generic.NewAddressHandler(s.Logger, s.Beacon)
 	serveMux.Handle(addressHandler.Pattern(), handlers.NativeHandler(addressHandler))
 

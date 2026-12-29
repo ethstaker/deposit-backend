@@ -272,6 +272,50 @@
                     }
                 }
             }
+        },
+        "/api/v1/genesis": {
+            "get": {
+                "operationId": "getGenesis",
+                "summary": "Get genesis",
+                "description": "Matches the beacon node API `/eth/v1/beacon/genesis`. Served from the same cache as the validators and builders. On networks that are periodically reset, such as Ephemery, `genesis_time` and `genesis_validators_root` change with every reset, while `genesis_fork_version` does not.",
+                "responses": {
+                    "200": {
+                        "description": "Successfully retrieved genesis",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/GenesisResponse"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error"
+                    }
+                }
+            }
+        },
+        "/api/v1/deposit_contract": {
+            "get": {
+                "operationId": "getDepositContract",
+                "summary": "Get deposit contract",
+                "description": "Matches the beacon node API `/eth/v1/config/deposit_contract`. Served from the same cache as the validators and builders. On networks that are periodically reset, such as Ephemery, `chain_id` changes with every reset.",
+                "responses": {
+                    "200": {
+                        "description": "Successfully retrieved deposit contract",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DepositContractResponse"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error"
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -387,6 +431,77 @@
                     },
                     "data": {
                         "$ref": "#/components/schemas/Fork"
+                    }
+                }
+            },
+            "Genesis": {
+                "type": "object",
+                "required": [
+                    "genesis_time",
+                    "genesis_validators_root",
+                    "genesis_fork_version"
+                ],
+                "properties": {
+                    "genesis_time": {
+                        "type": "string",
+                        "pattern": "^[0-9]+$",
+                        "example": "1606824023",
+                        "description": "Unix timestamp of beacon chain genesis"
+                    },
+                    "genesis_validators_root": {
+                        "type": "string",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "example": "0x4b363db94e286120d76eb905340fdd4e54bfe9f06bf33ff6cf5ad27f511bfe95",
+                        "description": "Root that uniquely identifies the beacon chain"
+                    },
+                    "genesis_fork_version": {
+                        "type": "string",
+                        "pattern": "^0x[a-fA-F0-9]{8}$",
+                        "example": "0x00000000",
+                        "description": "Genesis fork version, used to sign deposits"
+                    }
+                }
+            },
+            "DepositContract": {
+                "type": "object",
+                "required": [
+                    "chain_id",
+                    "address"
+                ],
+                "properties": {
+                    "chain_id": {
+                        "type": "string",
+                        "pattern": "^[0-9]+$",
+                        "example": "1",
+                        "description": "Execution layer chain ID"
+                    },
+                    "address": {
+                        "type": "string",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "example": "0x00000000219ab540356cbb839cbe05303d7705fa",
+                        "description": "Deposit contract address"
+                    }
+                }
+            },
+            "GenesisResponse": {
+                "type": "object",
+                "required": [
+                    "data"
+                ],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/Genesis"
+                    }
+                }
+            },
+            "DepositContractResponse": {
+                "type": "object",
+                "required": [
+                    "data"
+                ],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/DepositContract"
                     }
                 }
             }
