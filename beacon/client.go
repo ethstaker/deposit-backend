@@ -28,6 +28,9 @@ type cacheRecord struct {
 	slot     phase0.Slot
 	birthday time.Time
 
+	// genesisValidatorsRoot identifies the chain this record describes.
+	genesisValidatorsRoot phase0.Root
+
 	validatorSummaries map[common.Address]ValidatorSummaries
 	builderSummaries   map[common.Address]BuilderSummaries
 	buildersByPubkey   map[phase0.BLSPubKey]*BuilderSummary
@@ -112,6 +115,40 @@ func isActiveBuilder(gloasState *gloas.BeaconState, builder *gloas.Builder) bool
 		builder.WithdrawableEpoch == phase0.Epoch(0xffffffffffffffff) // FarFutureEpoch
 }
 
+// genesisValidatorsRoot reads the root from the state rather than the client's Genesis call,
+// which can return a cached value for several minutes after the chain is reset.
+func genesisValidatorsRoot(state *spec.VersionedBeaconState) (phase0.Root, error) {
+	if state == nil || state.IsEmpty() {
+		return phase0.Root{}, errors.New("empty beacon state")
+	}
+	switch state.Version {
+	case spec.DataVersionPhase0:
+		return state.Phase0.GenesisValidatorsRoot, nil
+	case spec.DataVersionAltair:
+		return state.Altair.GenesisValidatorsRoot, nil
+	case spec.DataVersionBellatrix:
+		return state.Bellatrix.GenesisValidatorsRoot, nil
+	case spec.DataVersionCapella:
+		return state.Capella.GenesisValidatorsRoot, nil
+	case spec.DataVersionDeneb:
+		return state.Deneb.GenesisValidatorsRoot, nil
+	case spec.DataVersionElectra:
+		return state.Electra.GenesisValidatorsRoot, nil
+	case spec.DataVersionFulu:
+		return state.Fulu.GenesisValidatorsRoot, nil
+	case spec.DataVersionGloas:
+		return state.Gloas.GenesisValidatorsRoot, nil
+	default:
+		return phase0.Root{}, fmt.Errorf("unsupported state version %s", state.Version)
+	}
+}
+
+// shouldReplace reports whether data for the given chain and slot should replace the current record.
+// Slots are only comparable within a chain: testnets like Ephemery are periodically reset to slot 0.
+func shouldReplace(current *cacheRecord, root phase0.Root, slot phase0.Slot) bool {
+	return current == nil || current.genesisValidatorsRoot != root || slot >= current.slot
+}
+
 func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 	if !c.updateMutex.TryLock() {
 		c.logger.Debug("cache update in progress, skipping")
@@ -130,15 +167,7 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 		Timeout: time.Until(deadline),
 	}
 
-	// Load the current cache record.
-	if slot > 0 {
-		cache := c.cache.Load()
-		if cache != nil && cache.slot >= slot {
-			// If the cache is up to date, we can return.
-			c.logger.Debug("cache is up to date, skipping")
-			return nil
-		}
-	} else {
+	if slot == 0 {
 		// Get the head slot.
 		beaconBlockHeader, err := client.BeaconBlockHeader(ctx, &api.BeaconBlockHeaderOpts{
 			Block:  "head",
@@ -237,11 +266,25 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 		return fmt.Errorf("failed to update cache: %w", err)
 	}
 
+	root, err := genesisValidatorsRoot(beaconState)
+	if err != nil {
+		return fmt.Errorf("failed to get genesis validators root: %w", err)
+	}
+	current := c.cache.Load()
+	if !shouldReplace(current, root, slot) {
+		c.logger.Debug("beacon node is behind the cache, skipping", "slot", slot, "cached_slot", current.slot)
+		return nil
+	}
+	if current != nil && current.genesisValidatorsRoot != root {
+		c.logger.Warn("genesis validators root changed, replacing cache", "slot", slot, "cached_slot", current.slot)
+	}
+
 	// The rest of the function is pure, so allocate the cache now.
 
 	cache := new(cacheRecord)
 	cache.slot = slot
 	cache.birthday = time.Now()
+	cache.genesisValidatorsRoot = root
 
 	cache.validatorSummaries = make(map[common.Address]ValidatorSummaries, len(validators))
 	cache.builderSummaries = make(map[common.Address]BuilderSummaries)
