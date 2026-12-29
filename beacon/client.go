@@ -24,6 +24,11 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+const (
+	stateRetryInterval = 100 * time.Millisecond
+	stateRetryTimeout  = 4 * time.Second
+)
+
 type cacheRecord struct {
 	slot     phase0.Slot
 	birthday time.Time
@@ -87,7 +92,7 @@ func NewClient(ctx context.Context, logger *slog.Logger, level zerolog.Level, be
 	defer updateCancel()
 	start := time.Now()
 	logger.Debug("priming cache")
-	err = out.updateCache(updateCtx, 0)
+	err = out.updateCache(updateCtx, 0, phase0.Root{})
 	if err != nil {
 		// Without a cache, every head event triggers a refresh.
 		logger.Warn("failed to prime cache, will retry on the next head event", "error", err)
@@ -157,7 +162,34 @@ func shouldReplace(current *cacheRecord, root phase0.Root, slot phase0.Slot) boo
 	return current == nil || current.genesisValidatorsRoot != root || slot >= current.slot
 }
 
-func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
+// fetchState gets a state by root. Beacon nodes can send a head event slightly before they serve
+// its state, so a missing state is retried for a short while.
+func (c *Client) fetchState(ctx context.Context, state string, commonOpts api.CommonOpts) (*spec.VersionedBeaconState, error) {
+	deadline := time.Now().Add(stateRetryTimeout)
+	for {
+		resp, err := c.beacon.(*multi.Service).BeaconState(ctx, &api.BeaconStateOpts{
+			State:  state,
+			Common: commonOpts,
+		})
+		if err == nil {
+			return resp.Data, nil
+		}
+		if !errorIs404(err) || time.Now().After(deadline) {
+			return nil, fmt.Errorf("failed to get beacon state: %w", err)
+		}
+		c.logger.Debug("beacon state not available yet, retrying", "state", state)
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("failed to get beacon state: %w", ctx.Err())
+		case <-time.After(stateRetryInterval):
+		}
+	}
+}
+
+// updateCache refreshes the cache from the state with the given slot and root, or from the head
+// state if the slot is 0. The state is requested by root, because just after a head event,
+// requesting it by slot can return the state from before the new block.
+func (c *Client) updateCache(ctx context.Context, slot phase0.Slot, stateRoot phase0.Root) error {
 	if !c.updateMutex.TryLock() {
 		c.logger.Debug("cache update in progress, skipping")
 		// If we can't lock, that's fine, something else is in the process of updating the cache.
@@ -185,6 +217,7 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 			return fmt.Errorf("failed to get beacon block header: %w", err)
 		}
 		slot = beaconBlockHeader.Data.Header.Message.Slot
+		stateRoot = beaconBlockHeader.Data.Header.Message.StateRoot
 	}
 
 	c.lastRefresh.Store(uint64(slot))
@@ -195,13 +228,20 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 	pendingConsolidations := make(map[phase0.ValidatorIndex][]*electra.PendingConsolidation, 64)
 	pendingDeposits := make(map[phase0.BLSPubKey][]*electra.PendingDeposit, 64)
 	pendingPartialWithdrawals := make(map[phase0.ValidatorIndex][]*electra.PendingPartialWithdrawal, 64)
-	var beaconState *spec.VersionedBeaconState
 	var pendingDepositsList []*electra.PendingDeposit
+
+	// Fetch the state first, because it may not be available yet. The requests for pending items
+	// treat a 404 as there being none.
+	state := fmt.Sprintf("%#x", stateRoot)
+	beaconState, err := c.fetchState(ctx, state, commonOpts)
+	if err != nil {
+		return err
+	}
 
 	group, wgCtx := errgroup.WithContext(ctx)
 	group.Go(func() error {
 		validatorsResponse, err := client.Validators(wgCtx, &api.ValidatorsOpts{
-			State:  fmt.Sprint(slot),
+			State:  state,
 			Common: commonOpts,
 		})
 		if err != nil {
@@ -212,7 +252,7 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 	})
 	group.Go(func() error {
 		pendingConsolidationsResponse, err := client.PendingConsolidations(wgCtx, &api.PendingConsolidationsOpts{
-			State:  fmt.Sprint(slot),
+			State:  state,
 			Common: commonOpts,
 		})
 		if err != nil {
@@ -229,7 +269,7 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 	})
 	group.Go(func() error {
 		pendingDepositsResponse, err := client.PendingDeposits(wgCtx, &api.PendingDepositsOpts{
-			State:  fmt.Sprint(slot),
+			State:  state,
 			Common: commonOpts,
 		})
 		if err != nil {
@@ -246,7 +286,7 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 	})
 	group.Go(func() error {
 		pendingPartialWithdrawalsResponse, err := client.PendingPartialWithdrawals(wgCtx, &api.PendingPartialWithdrawalsOpts{
-			State:  fmt.Sprint(slot),
+			State:  state,
 			Common: commonOpts,
 		})
 		if err != nil {
@@ -258,17 +298,6 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 		for _, partialWithdrawal := range pendingPartialWithdrawalsResponse.Data {
 			pendingPartialWithdrawals[partialWithdrawal.ValidatorIndex] = append(pendingPartialWithdrawals[partialWithdrawal.ValidatorIndex], partialWithdrawal)
 		}
-		return nil
-	})
-	group.Go(func() error {
-		beaconStateResponse, err := client.BeaconState(wgCtx, &api.BeaconStateOpts{
-			State:  fmt.Sprint(slot),
-			Common: commonOpts,
-		})
-		if err != nil {
-			return fmt.Errorf("failed to get beacon state: %w", err)
-		}
-		beaconState = beaconStateResponse.Data
 		return nil
 	})
 	if err := group.Wait(); err != nil {
@@ -439,7 +468,7 @@ func (c *Client) handleHeadEvent(ctx context.Context, head *apiv1.HeadEvent) {
 	if !c.shouldRefresh(head.Slot) {
 		return
 	}
-	err := c.updateCache(ctx, head.Slot)
+	err := c.updateCache(ctx, head.Slot, head.State)
 	if err != nil {
 		c.logger.Error("failed to update cache", "error", err)
 	}
