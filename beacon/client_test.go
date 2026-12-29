@@ -37,7 +37,7 @@ func TestAddMissingValidatorDeposits_SingleDeposit(t *testing.T) {
 		validatorSummaries: make(map[common.Address]ValidatorSummaries),
 	}
 
-	addMissingValidatorDeposits([]*electra.PendingDeposit{deposit}, cache)
+	addMissingValidatorDeposits([]*electra.PendingDeposit{deposit}, nil, cache)
 
 	executionAddress := common.BytesToAddress(executionAddressBytes)
 	summaries, ok := cache.validatorSummaries[executionAddress]
@@ -111,7 +111,7 @@ func TestAddMissingValidatorDeposits_MultipleDepositsSamePubkey(t *testing.T) {
 		validatorSummaries: make(map[common.Address]ValidatorSummaries),
 	}
 
-	addMissingValidatorDeposits(deposits, cache)
+	addMissingValidatorDeposits(deposits, nil, cache)
 
 	executionAddress := common.BytesToAddress(executionAddressBytes)
 	summaries, ok := cache.validatorSummaries[executionAddress]
@@ -192,7 +192,7 @@ func TestAddMissingValidatorDeposits_MultipleDepositsDifferentPubkeys(t *testing
 		validatorSummaries: make(map[common.Address]ValidatorSummaries),
 	}
 
-	addMissingValidatorDeposits(deposits, cache)
+	addMissingValidatorDeposits(deposits, nil, cache)
 
 	executionAddress1 := common.BytesToAddress(executionAddress1Bytes)
 	executionAddress2 := common.BytesToAddress(executionAddress2Bytes)
@@ -263,7 +263,7 @@ func TestAddMissingValidatorDeposits_IgnoresExistingValidators(t *testing.T) {
 		WithdrawalCredentials: withdrawalCreds[:],
 	}
 
-	addMissingValidatorDeposits([]*electra.PendingDeposit{deposit}, cache)
+	addMissingValidatorDeposits([]*electra.PendingDeposit{deposit}, map[phase0.BLSPubKey]struct{}{phase0.BLSPubKey(pubkey): {}}, cache)
 
 	// Verify the cache still has only the original summary
 	summaries, ok := cache.validatorSummaries[executionAddress]
@@ -341,7 +341,7 @@ func TestAddMissingValidatorDeposits_MixedExistingAndMissing(t *testing.T) {
 		},
 	}
 
-	addMissingValidatorDeposits(deposits, cache)
+	addMissingValidatorDeposits(deposits, map[phase0.BLSPubKey]struct{}{phase0.BLSPubKey(existingPubkey): {}}, cache)
 
 	// Verify existing validator is unchanged
 	existingSummaries, ok := cache.validatorSummaries[existingExecutionAddress]
@@ -369,6 +369,50 @@ func TestAddMissingValidatorDeposits_MixedExistingAndMissing(t *testing.T) {
 	}
 	if len(missingSummaries[0].PendingDeposits) != 1 {
 		t.Fatalf("Expected 1 pending deposit in missing summary, got %d", len(missingSummaries[0].PendingDeposits))
+	}
+}
+
+func TestAddMissingValidatorDeposits_MatchesByPubkey(t *testing.T) {
+	creds := func(b byte) []byte {
+		return append(append([]byte{0x01}, make([]byte, 11)...), bytes.Repeat([]byte{b}, 20)...)
+	}
+	existingPubkey := phase0.BLSPubKey(bytes.Repeat([]byte{0xaa}, 48))
+	newPubkey := phase0.BLSPubKey(bytes.Repeat([]byte{0xcc}, 48))
+	existingAddress := common.BytesToAddress(creds(0xaa)[12:])
+	otherAddress := common.BytesToAddress(creds(0xee)[12:])
+
+	cache := &cacheRecord{
+		validatorSummaries: map[common.Address]ValidatorSummaries{
+			existingAddress: {{
+				Validator: &apiv1.Validator{
+					Validator: &phase0.Validator{
+						PublicKey:             existingPubkey,
+						WithdrawalCredentials: creds(0xaa),
+					},
+				},
+			}},
+		},
+	}
+
+	addMissingValidatorDeposits([]*electra.PendingDeposit{
+		// A new validator sharing an existing validator's withdrawal address.
+		{Pubkey: newPubkey, WithdrawalCredentials: creds(0xaa)},
+		// A top-up of an existing validator with different withdrawal credentials.
+		{Pubkey: existingPubkey, WithdrawalCredentials: creds(0xee)},
+	}, map[phase0.BLSPubKey]struct{}{existingPubkey: {}}, cache)
+
+	summaries := cache.validatorSummaries[existingAddress]
+	if len(summaries) != 2 {
+		t.Fatalf("Expected 2 summaries, got %d", len(summaries))
+	}
+	if summaries[1].Validator.Validator.PublicKey != newPubkey {
+		t.Fatalf("Expected new validator to be added to the shared address")
+	}
+	if len(summaries[1].PendingDeposits) != 1 {
+		t.Fatalf("Expected 1 pending deposit, got %d", len(summaries[1].PendingDeposits))
+	}
+	if got := len(cache.validatorSummaries[otherAddress]); got != 0 {
+		t.Fatalf("Expected no summary for the top-up's address, got %d", got)
 	}
 }
 
@@ -416,7 +460,7 @@ func TestAddMissingValidatorDeposits_Ignores0x00PrefixedDeposits(t *testing.T) {
 		validatorSummaries: make(map[common.Address]ValidatorSummaries),
 	}
 
-	addMissingValidatorDeposits(deposits, cache)
+	addMissingValidatorDeposits(deposits, nil, cache)
 
 	// Verify that nothing was added to the cache because the first deposit has 0x00 prefix
 	executionAddress := common.BytesToAddress(executionAddressBytes)
@@ -478,7 +522,7 @@ func TestAddMissingValidatorDeposits_Ignores0x00PrefixedDepositsWithDifferentPub
 		validatorSummaries: make(map[common.Address]ValidatorSummaries),
 	}
 
-	addMissingValidatorDeposits(deposits, cache)
+	addMissingValidatorDeposits(deposits, nil, cache)
 
 	// Verify that pubkey1 (0x00 prefix) was not added
 	executionAddress1 := common.BytesToAddress(executionAddress1Bytes)
