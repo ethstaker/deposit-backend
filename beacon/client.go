@@ -247,7 +247,12 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 	cache.builderSummaries = make(map[common.Address]BuilderSummaries)
 	cache.buildersByPubkey = make(map[phase0.BLSPubKey]*BuilderSummary)
 
+	// Includes 0x00 validators, which are not added to the cache.
+	knownPubkeys := make(map[phase0.BLSPubKey]struct{}, len(validators))
+
 	for _, validator := range validators {
+		knownPubkeys[validator.Validator.PublicKey] = struct{}{}
+
 		if bytes.HasPrefix(validator.Validator.WithdrawalCredentials, []byte{0x00}) {
 			// We can ignore 0x00 validators, since they don't have an execution address.
 			continue
@@ -309,7 +314,7 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 
 	// We aren't done yet- we want to check if any pending deposits are for validators
 	// that don't exist in the state yet.
-	addMissingValidatorDeposits(pendingDepositsList, cache)
+	addMissingValidatorDeposits(pendingDepositsList, knownPubkeys, cache)
 	c.cache.Store(cache)
 	c.logger.Debug("updated cache", "duration", time.Since(start))
 
@@ -319,29 +324,31 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 // addMissingValidatorDeposits processes pending deposits for validators that don't exist in the state yet.
 // It groups deposits by pubkey and adds them to the cache. The first deposit for each pubkey sets the
 // withdrawal credentials, and subsequent deposits for the same pubkey are added to the PendingDeposits list.
-func addMissingValidatorDeposits(pendingDepositsList []*electra.PendingDeposit, cache *cacheRecord) {
+// knownPubkeys holds the pubkey of every validator in the state. Deposits for those are top-ups, whose withdrawal
+// credentials are ignored by the chain, so they are skipped here.
+func addMissingValidatorDeposits(pendingDepositsList []*electra.PendingDeposit, knownPubkeys map[phase0.BLSPubKey]struct{}, cache *cacheRecord) {
 	// First, make a map from pubkey to ValidatorSummary. The first deposit for each pubkey creates the ValidatorSummary,
 	// which sets the WithdrawalCredentials.
 	// Subsequent deposits for the same pubkey add to the PendingDeposits list.
 	depositsMissingFromState := make(map[phase0.BLSPubKey]ValidatorSummary)
 	for _, deposit := range pendingDepositsList {
-		withdrawalAddress := common.BytesToAddress(deposit.WithdrawalCredentials[12:])
-		if _, ok := cache.validatorSummaries[withdrawalAddress]; !ok {
-			summary, exists := depositsMissingFromState[deposit.Pubkey]
-			if exists {
-				summary.PendingDeposits = append(summary.PendingDeposits, deposit)
-				depositsMissingFromState[deposit.Pubkey] = summary
-			} else {
-				// Create a new summary for this pubkey.
-				depositsMissingFromState[deposit.Pubkey] = ValidatorSummary{
-					Validator: &apiv1.Validator{
-						Validator: &phase0.Validator{
-							PublicKey:             deposit.Pubkey,
-							WithdrawalCredentials: deposit.WithdrawalCredentials,
-						},
+		if _, known := knownPubkeys[deposit.Pubkey]; known {
+			continue
+		}
+		summary, exists := depositsMissingFromState[deposit.Pubkey]
+		if exists {
+			summary.PendingDeposits = append(summary.PendingDeposits, deposit)
+			depositsMissingFromState[deposit.Pubkey] = summary
+		} else {
+			// Create a new summary for this pubkey.
+			depositsMissingFromState[deposit.Pubkey] = ValidatorSummary{
+				Validator: &apiv1.Validator{
+					Validator: &phase0.Validator{
+						PublicKey:             deposit.Pubkey,
+						WithdrawalCredentials: deposit.WithdrawalCredentials,
 					},
-					PendingDeposits: []*electra.PendingDeposit{deposit},
-				}
+				},
+				PendingDeposits: []*electra.PendingDeposit{deposit},
 			}
 		}
 	}
