@@ -47,7 +47,9 @@ type Client struct {
 	cache       atomic.Pointer[cacheRecord]
 
 	refreshInterval uint64
-	chainInfo       *chainInfoFetcher
+	// lastRefresh is the slot of the last attempt to refresh the cache.
+	lastRefresh atomic.Uint64
+	chainInfo   *chainInfoFetcher
 }
 
 var _ BeaconProvider = (*Client)(nil)
@@ -61,6 +63,8 @@ func NewClient(ctx context.Context, logger *slog.Logger, level zerolog.Level, be
 	params := []multi.Parameter{
 		multi.WithAddresses(beaconUrls),
 		multi.WithLogLevel(level),
+		// Start even if the beacon node is down, and connect once it is available.
+		multi.WithAllowDelayedStart(true),
 	}
 	headers := make(map[string]string)
 	if apiKey != "" {
@@ -85,10 +89,11 @@ func NewClient(ctx context.Context, logger *slog.Logger, level zerolog.Level, be
 	logger.Debug("priming cache")
 	err = out.updateCache(updateCtx, 0)
 	if err != nil {
-		cancel()
-		return nil, fmt.Errorf("failed to prime cache: %w", err)
+		// Without a cache, every head event triggers a refresh.
+		logger.Warn("failed to prime cache, will retry on the next head event", "error", err)
+	} else {
+		logger.Debug("primed cache", "duration", time.Since(start))
 	}
-	logger.Debug("primed cache", "duration", time.Since(start))
 
 	// Subscribe to head events to update the cache.
 	err = client.(eth2client.EventsProvider).Events(ctx, &api.EventsOpts{
@@ -182,6 +187,7 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 		slot = beaconBlockHeader.Data.Header.Message.Slot
 	}
 
+	c.lastRefresh.Store(uint64(slot))
 	start := time.Now()
 	c.logger.Debug("updating cache", "slot", slot)
 
@@ -289,6 +295,10 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 		chain, err = c.chainInfo.fetch(ctx, root)
 		if err != nil {
 			return fmt.Errorf("failed to get chain info: %w", err)
+		}
+		if len(c.chainInfo.urls) > 1 && chain.isEphemery() {
+			c.logger.Warn("multiple beacon URLs are configured on Ephemery, which can mix data from before and after a reset; use only one",
+				"chain_id", chain.depositContract.ChainID)
 		}
 	}
 
@@ -414,9 +424,19 @@ func addMissingValidatorDeposits(pendingDepositsList []*electra.PendingDeposit, 
 	}
 }
 
+// shouldRefresh reports whether a head event at the given slot should refresh the cache.
+func (c *Client) shouldRefresh(slot phase0.Slot) bool {
+	if c.cache.Load() == nil {
+		return true
+	}
+	last := c.lastRefresh.Load()
+	// A slot behind the last refresh means that the chain was reset, or the beacon node is lagging.
+	return uint64(slot) < last || uint64(slot)-last >= c.refreshInterval
+}
+
 func (c *Client) handleHeadEvent(ctx context.Context, head *apiv1.HeadEvent) {
 	c.logger.Debug("head event", "slot", head.Slot)
-	if c.refreshInterval > 0 && uint64(head.Slot)%c.refreshInterval != 0 {
+	if !c.shouldRefresh(head.Slot) {
 		return
 	}
 	err := c.updateCache(ctx, head.Slot)

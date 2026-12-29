@@ -20,6 +20,13 @@ type chainInfo struct {
 	depositContract *apiv1.DepositContract
 }
 
+// ephemeryForkVersion is Ephemery's genesis fork version. Unlike its chain ID, it is the same after every reset.
+var ephemeryForkVersion = phase0.Version{0x10, 0x00, 0x10, 0x1b}
+
+func (i *chainInfo) isEphemery() bool {
+	return i.genesis.GenesisForkVersion == ephemeryForkVersion
+}
+
 // chainInfoFetcher gets chainInfo from the beacon nodes. It uses a new client each time, because
 // clients cache these values for up to five minutes, which outlives a testnet reset.
 type chainInfoFetcher struct {
