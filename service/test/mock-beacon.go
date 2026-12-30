@@ -18,6 +18,9 @@ type MockBeacon struct {
 	MockFork                  *phase0.Fork
 	MockForkErr               error
 	MockForkOptimistic        bool
+	MockGenesis               *apiv1.Genesis
+	MockDepositContract       *apiv1.DepositContract
+	MockChainErr              error
 	PendingConsolidations     []*electra.PendingConsolidation
 	PendingDeposits           []*electra.PendingDeposit
 	PendingPartialWithdrawals []*electra.PendingPartialWithdrawal
@@ -37,6 +40,14 @@ func (m *MockBeacon) Fork(_ context.Context, _ string) (*beacon.ForkResponse, er
 		return nil, m.MockForkErr
 	}
 	return &beacon.ForkResponse{ExecutionOptimistic: m.MockForkOptimistic, Data: m.MockFork}, nil
+}
+
+func (m *MockBeacon) Genesis(_ context.Context) (*apiv1.Genesis, error) {
+	return m.MockGenesis, m.MockChainErr
+}
+
+func (m *MockBeacon) DepositContract(_ context.Context) (*apiv1.DepositContract, error) {
+	return m.MockDepositContract, m.MockChainErr
 }
 
 func (m *MockBeacon) LookupValidator(ctx context.Context, pubkey phase0.BLSPubKey) (*apiv1.Validator, error) {

@@ -30,6 +30,7 @@ type cacheRecord struct {
 
 	// genesisValidatorsRoot identifies the chain this record describes.
 	genesisValidatorsRoot phase0.Root
+	chain                 *chainInfo
 
 	validatorSummaries map[common.Address]ValidatorSummaries
 	builderSummaries   map[common.Address]BuilderSummaries
@@ -46,6 +47,7 @@ type Client struct {
 	cache       atomic.Pointer[cacheRecord]
 
 	refreshInterval uint64
+	chainInfo       *chainInfoFetcher
 }
 
 var _ BeaconProvider = (*Client)(nil)
@@ -60,11 +62,12 @@ func NewClient(ctx context.Context, logger *slog.Logger, level zerolog.Level, be
 		multi.WithAddresses(beaconUrls),
 		multi.WithLogLevel(level),
 	}
+	headers := make(map[string]string)
 	if apiKey != "" {
-		params = append(params, multi.WithExtraHeaders(map[string]string{
-			"X-API-Key": apiKey,
-		}))
+		headers["X-API-Key"] = apiKey
+		params = append(params, multi.WithExtraHeaders(headers))
 	}
+	out.chainInfo = &chainInfoFetcher{urls: beaconUrls, headers: headers, logLevel: level}
 	client, err := multi.New(ctx, params...)
 	if err != nil {
 		cancel()
@@ -279,12 +282,23 @@ func (c *Client) updateCache(ctx context.Context, slot phase0.Slot) error {
 		c.logger.Warn("genesis validators root changed, replacing cache", "slot", slot, "cached_slot", current.slot)
 	}
 
+	var chain *chainInfo
+	if current != nil && current.genesisValidatorsRoot == root {
+		chain = current.chain
+	} else {
+		chain, err = c.chainInfo.fetch(ctx, root)
+		if err != nil {
+			return fmt.Errorf("failed to get chain info: %w", err)
+		}
+	}
+
 	// The rest of the function is pure, so allocate the cache now.
 
 	cache := new(cacheRecord)
 	cache.slot = slot
 	cache.birthday = time.Now()
 	cache.genesisValidatorsRoot = root
+	cache.chain = chain
 
 	cache.validatorSummaries = make(map[common.Address]ValidatorSummaries, len(validators))
 	cache.builderSummaries = make(map[common.Address]BuilderSummaries)

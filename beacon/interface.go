@@ -13,6 +13,8 @@ import (
 type BeaconProvider interface {
 	Head(ctx context.Context) (HeadInfo, error)
 	Fork(ctx context.Context, stateID string) (*ForkResponse, error)
+	Genesis(ctx context.Context) (*apiv1.Genesis, error)
+	DepositContract(ctx context.Context) (*apiv1.DepositContract, error)
 	LookupValidator(ctx context.Context, pubkey phase0.BLSPubKey) (*apiv1.Validator, error)
 	LookupBuilder(ctx context.Context, pubkey phase0.BLSPubKey) (*BuilderResponse, error)
 	Validators(ctx context.Context, executionAddress common.Address) (ValidatorSummaries, error)

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/EthStaker/deposit-backend/beacon"
 	"github.com/EthStaker/deposit-backend/service/test"
@@ -21,6 +22,7 @@ import (
 	"github.com/attestantio/go-eth2-client/spec/electra"
 	"github.com/attestantio/go-eth2-client/spec/gloas"
 	"github.com/attestantio/go-eth2-client/spec/phase0"
+	"github.com/ethereum/go-ethereum/common"
 )
 
 const validPubkey = "0x222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"
@@ -937,6 +939,69 @@ func TestForkHandlerErrors(t *testing.T) {
 			}
 			if body["error"] == "" {
 				t.Fatalf("Expected error message in body, got %v", body)
+			}
+		})
+	}
+}
+
+func TestChainHandlers(t *testing.T) {
+	mock := &test.MockBeacon{
+		MockGenesis: &apiv1.Genesis{
+			GenesisTime:           time.Unix(1797534600, 0),
+			GenesisValidatorsRoot: phase0.Root{0xab},
+			GenesisForkVersion:    phase0.Version{0x10, 0x00, 0x10, 0x1b},
+		},
+		MockDepositContract: &apiv1.DepositContract{
+			ChainID: 39438167,
+			Address: common.HexToAddress("0x00000000219ab540356cBB839Cbe05303d7705Fa").Bytes(),
+		},
+	}
+	svc := Service{
+		Context:  t.Context(),
+		Logger:   newTestLogger(t),
+		Beacon:   mock,
+		Listener: httptest.NewUnstartedServer(nil).Listener,
+		Port:     0,
+	}
+
+	go func() {
+		if err := svc.Run(); err != nil {
+			panic(err)
+		}
+	}()
+
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/api/v1/genesis", `{"data":{"genesis_time":"1797534600","genesis_validators_root":"0xab` + strings.Repeat("00", 31) + `","genesis_fork_version":"0x1000101b"}}`},
+		{"/api/v1/deposit_contract", `{"data":{"chain_id":"39438167","address":"0x00000000219ab540356cbb839cbe05303d7705fa"}}`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			url := "http://" + svc.Listener.Addr().String() + tc.path
+
+			mock.MockChainErr = nil
+			resp, err := http.Get(url)
+			if err != nil {
+				t.Fatalf("Failed to get %s: %v", tc.path, err)
+			}
+			body := readBody(t, resp)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("Expected status OK, got %d", resp.StatusCode)
+			}
+			assertOpenAPIResponse(t, http.MethodGet, tc.path, resp.StatusCode, body)
+			if got := strings.TrimSpace(string(body)); got != tc.want {
+				t.Fatalf("Expected %s, got %s", tc.want, got)
+			}
+
+			mock.MockChainErr = errors.New("cache not initialized")
+			resp, err = http.Get(url)
+			if err != nil {
+				t.Fatalf("Failed to get %s: %v", tc.path, err)
+			}
+			readBody(t, resp)
+			if resp.StatusCode != http.StatusInternalServerError {
+				t.Fatalf("Expected status Internal Server Error, got %d", resp.StatusCode)
 			}
 		})
 	}
