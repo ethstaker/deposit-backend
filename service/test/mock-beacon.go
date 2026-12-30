@@ -13,6 +13,7 @@ import (
 )
 
 type MockBeacon struct {
+	MockHealthErr             error
 	MockValidators            map[phase0.BLSPubKey]*apiv1.Validator
 	MockHead                  beacon.HeadInfo
 	MockFork                  *phase0.Fork
@@ -30,6 +31,10 @@ type MockBeacon struct {
 }
 
 var _ beacon.BeaconProvider = (*MockBeacon)(nil)
+
+func (m *MockBeacon) Health(_ context.Context) error {
+	return m.MockHealthErr
+}
 
 func (m *MockBeacon) Head(_ context.Context) (beacon.HeadInfo, error) {
 	return m.MockHead, nil

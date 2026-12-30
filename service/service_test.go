@@ -1006,3 +1006,41 @@ func TestChainHandlers(t *testing.T) {
 		})
 	}
 }
+
+func TestHealth(t *testing.T) {
+	mock := &test.MockBeacon{}
+	svc := Service{
+		Context:  t.Context(),
+		Logger:   newTestLogger(t),
+		Beacon:   mock,
+		Listener: httptest.NewUnstartedServer(nil).Listener,
+		Port:     0,
+	}
+
+	go func() {
+		if err := svc.Run(); err != nil {
+			panic(err)
+		}
+	}()
+
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"healthy", nil, http.StatusOK},
+		{"unhealthy", errors.New("cache is stale"), http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock.MockHealthErr = tc.err
+			resp, err := http.Get("http://" + svc.Listener.Addr().String() + "/health")
+			if err != nil {
+				t.Fatalf("Failed to get health: %v", err)
+			}
+			readBody(t, resp)
+			if resp.StatusCode != tc.status {
+				t.Fatalf("Expected status %d, got %d", tc.status, resp.StatusCode)
+			}
+		})
+	}
+}

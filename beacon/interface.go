@@ -11,6 +11,8 @@ import (
 )
 
 type BeaconProvider interface {
+	// Health returns an error if the cached data is missing or stale.
+	Health(ctx context.Context) error
 	Head(ctx context.Context) (HeadInfo, error)
 	Fork(ctx context.Context, stateID string) (*ForkResponse, error)
 	Genesis(ctx context.Context) (*apiv1.Genesis, error)

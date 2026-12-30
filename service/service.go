@@ -39,8 +39,13 @@ func (s *Service) Run() error {
 
 	serveMux := http.NewServeMux()
 	serveMux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		if _, err := w.Write([]byte("OK\n")); err != nil {
+		status, body := http.StatusOK, "OK\n"
+		if err := s.Beacon.Health(r.Context()); err != nil {
+			s.Logger.Warn("unhealthy", "error", err)
+			status, body = http.StatusServiceUnavailable, "Beacon data is missing or stale\n"
+		}
+		w.WriteHeader(status)
+		if _, err := w.Write([]byte(body)); err != nil {
 			s.Logger.Debug("failed to write health response", "error", err)
 		}
 	})
