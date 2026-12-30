@@ -6,10 +6,60 @@ import (
 	"testing"
 
 	apiv1 "github.com/attestantio/go-eth2-client/api/v1"
+	"github.com/attestantio/go-eth2-client/spec"
 	"github.com/attestantio/go-eth2-client/spec/electra"
+	"github.com/attestantio/go-eth2-client/spec/gloas"
 	"github.com/attestantio/go-eth2-client/spec/phase0"
 	"github.com/ethereum/go-ethereum/common"
 )
+
+func TestShouldReplace(t *testing.T) {
+	oldChain, newChain := phase0.Root{0x01}, phase0.Root{0x02}
+	current := &cacheRecord{slot: 200000, genesisValidatorsRoot: oldChain}
+
+	tests := []struct {
+		name    string
+		current *cacheRecord
+		root    phase0.Root
+		slot    phase0.Slot
+		want    bool
+	}{
+		{"no cache", nil, oldChain, 4, true},
+		{"same chain, newer slot", current, oldChain, 200004, true},
+		{"same chain, same slot", current, oldChain, 200000, true},
+		{"same chain, older slot", current, oldChain, 199996, false},
+		{"new chain, older slot", current, newChain, 4, true},
+		{"new chain, newer slot", current, newChain, 200004, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := shouldReplace(tt.current, tt.root, tt.slot); got != tt.want {
+				t.Fatalf("Expected %v, got %v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestGenesisValidatorsRoot(t *testing.T) {
+	want := phase0.Root{0x01}
+	got, err := genesisValidatorsRoot(&spec.VersionedBeaconState{
+		Version: spec.DataVersionGloas,
+		Gloas:   &gloas.BeaconState{GenesisValidatorsRoot: want},
+	})
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	if got != want {
+		t.Fatalf("Expected root %#x, got %#x", want, got)
+	}
+
+	if _, err := genesisValidatorsRoot(nil); err == nil {
+		t.Fatalf("Expected an error for a nil state")
+	}
+	if _, err := genesisValidatorsRoot(&spec.VersionedBeaconState{Version: spec.DataVersionGloas}); err == nil {
+		t.Fatalf("Expected an error for an empty state")
+	}
+}
 
 func TestAddMissingValidatorDeposits_SingleDeposit(t *testing.T) {
 	const pubkeyHex = "0x111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
