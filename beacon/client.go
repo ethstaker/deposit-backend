@@ -164,6 +164,7 @@ func shouldReplace(current *cacheRecord, root phase0.Root, slot phase0.Slot) boo
 
 // fetchState gets a state by root. Beacon nodes can send a head event slightly before they serve
 // its state, so a missing state is retried for a short while.
+// See https://github.com/sigp/lighthouse/issues/10997
 func (c *Client) fetchState(ctx context.Context, state string, commonOpts api.CommonOpts) (*spec.VersionedBeaconState, error) {
 	deadline := time.Now().Add(stateRetryTimeout)
 	for {
